@@ -1,0 +1,193 @@
+package services
+
+import (
+	"errors"
+	"fmt"
+	"time"
+
+	"banking-system/config"
+	"banking-system/dto"
+	"banking-system/models"
+
+	"gorm.io/gorm"
+)
+
+type LoanService struct{}
+
+func NewLoanService() *LoanService {
+	return &LoanService{}
+}
+
+func (ls *LoanService) TakeLoan(req *dto.TakeLoanRequest) (*dto.LoanResponse, error) {
+
+	var customer models.Customer
+	if err := config.DB.First(&customer, req.CustomerID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, errors.New("customer not found")
+		}
+		return nil, fmt.Errorf("failed to validate customer: %w", err)
+	}
+
+	interestRate := req.InterestRate
+	if interestRate == 0 {
+		interestRate = 12.0
+	}
+
+	totalPayableAmount := req.PrincipalAmount + (req.PrincipalAmount * interestRate / 100)
+
+	loan := models.Loan{
+		CustomerID:         req.CustomerID,
+		LoanType:           req.LoanType,
+		PrincipalAmount:    req.PrincipalAmount,
+		InterestRate:       interestRate,
+		TotalPayableAmount: totalPayableAmount,
+		PendingAmount:      totalPayableAmount,
+		StartDate:          time.Now(),
+		Status:             models.ACTIVE,
+	}
+
+	if err := config.DB.Create(&loan).Error; err != nil {
+		return nil, fmt.Errorf("failed to create loan: %w", err)
+	}
+
+	return &dto.LoanResponse{
+		ID:                 loan.ID,
+		CustomerID:         loan.CustomerID,
+		LoanType:           loan.LoanType,
+		PrincipalAmount:    loan.PrincipalAmount,
+		InterestRate:       loan.InterestRate,
+		TotalPayableAmount: loan.TotalPayableAmount,
+		PendingAmount:      loan.PendingAmount,
+		StartDate:          loan.StartDate,
+		EndDate:            loan.EndDate,
+		Status:             string(loan.Status),
+		CreatedAt:          loan.CreatedAt,
+	}, nil
+}
+
+func (ls *LoanService) GetLoanByID(loanID uint) (*dto.LoanResponse, error) {
+	var loan models.Loan
+	if err := config.DB.Preload("Payments").First(&loan, loanID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, errors.New("loan not found")
+		}
+		return nil, fmt.Errorf("failed to retrieve loan: %w", err)
+	}
+
+	response := &dto.LoanResponse{
+		ID:                 loan.ID,
+		CustomerID:         loan.CustomerID,
+		LoanType:           loan.LoanType,
+		PrincipalAmount:    loan.PrincipalAmount,
+		InterestRate:       loan.InterestRate,
+		TotalPayableAmount: loan.TotalPayableAmount,
+		PendingAmount:      loan.PendingAmount,
+		StartDate:          loan.StartDate,
+		EndDate:            loan.EndDate,
+		Status:             string(loan.Status),
+		CreatedAt:          loan.CreatedAt,
+	}
+
+	for _, payment := range loan.Payments {
+		response.Payments = append(response.Payments, dto.LoanPaymentResponse{
+			ID:          payment.ID,
+			LoanID:      payment.LoanID,
+			Amount:      payment.Amount,
+			PaymentDate: payment.PaymentDate,
+			CreatedAt:   payment.CreatedAt,
+		})
+	}
+
+	return response, nil
+}
+
+func (ls *LoanService) RepayLoan(loanID uint, req *dto.RepayLoanRequest) (*dto.LoanResponse, error) {
+
+	tx := config.DB.Begin()
+
+	var loan models.Loan
+	if err := tx.First(&loan, loanID).Error; err != nil {
+		tx.Rollback()
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, errors.New("loan not found")
+		}
+		return nil, fmt.Errorf("failed to retrieve loan: %w", err)
+	}
+
+	if loan.Status != models.ACTIVE {
+		tx.Rollback()
+		return nil, errors.New("loan is not active")
+	}
+
+	if req.Amount <= 0 {
+		tx.Rollback()
+		return nil, errors.New("payment amount must be greater than 0")
+	}
+
+	loan.PendingAmount -= req.Amount
+
+	if loan.PendingAmount < 0 {
+		tx.Rollback()
+		return nil, errors.New("payment amount exceeds pending loan amount")
+	}
+
+	if loan.PendingAmount == 0 {
+		loan.Status = models.CLOSED
+		now := time.Now()
+		loan.EndDate = &now
+	}
+
+	if err := tx.Model(&loan).Updates(loan).Error; err != nil {
+		tx.Rollback()
+		return nil, fmt.Errorf("failed to update loan: %w", err)
+	}
+
+	payment := models.LoanPayment{
+		LoanID:      loanID,
+		Amount:      req.Amount,
+		PaymentDate: time.Now(),
+	}
+	if err := tx.Create(&payment).Error; err != nil {
+		tx.Rollback()
+		return nil, fmt.Errorf("failed to record payment: %w", err)
+	}
+
+	if err := tx.Commit().Error; err != nil {
+		return nil, fmt.Errorf("failed to commit transaction: %w", err)
+	}
+
+	return &dto.LoanResponse{
+		ID:                 loan.ID,
+		CustomerID:         loan.CustomerID,
+		LoanType:           loan.LoanType,
+		PrincipalAmount:    loan.PrincipalAmount,
+		InterestRate:       loan.InterestRate,
+		TotalPayableAmount: loan.TotalPayableAmount,
+		PendingAmount:      loan.PendingAmount,
+		StartDate:          loan.StartDate,
+		EndDate:            loan.EndDate,
+		Status:             string(loan.Status),
+		CreatedAt:          loan.CreatedAt,
+	}, nil
+}
+
+func (ls *LoanService) CalculateInterest(loanID uint) (*dto.LoanInterestResponse, error) {
+	var loan models.Loan
+	if err := config.DB.First(&loan, loanID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, errors.New("loan not found")
+		}
+		return nil, fmt.Errorf("failed to retrieve loan: %w", err)
+	}
+
+	yearlyInterest := (loan.PendingAmount * loan.InterestRate) / 100.0
+	monthlyInterest := yearlyInterest / 12.0
+
+	return &dto.LoanInterestResponse{
+		LoanID:          loan.ID,
+		PendingAmount:   loan.PendingAmount,
+		InterestRate:    loan.InterestRate,
+		YearlyInterest:  yearlyInterest,
+		MonthlyInterest: monthlyInterest,
+	}, nil
+}
