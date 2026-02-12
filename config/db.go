@@ -26,7 +26,6 @@ func InitDB() error {
 		getEnv("DB_PORT", "5432"),
 	)
 
-	// Connect to PostgreSQL
 	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{
 		Logger: logger.Default.LogMode(logger.Info),
 	})
@@ -37,17 +36,16 @@ func InitDB() error {
 	DB = db
 	log.Println("Database connected successfully")
 
-	// Auto-migrate all models
 	return AutoMigrate()
 }
 
-// AutoMigrate runs migrations for all models
 func AutoMigrate() error {
 	return DB.AutoMigrate(
 		&models.Bank{},
 		&models.Branch{},
 		&models.Customer{},
 		&models.SavingsAccount{},
+		&models.CustomerAccount{},
 		&models.Transaction{},
 		&models.Loan{},
 		&models.LoanPayment{},

@@ -19,35 +19,61 @@ func NewAccountService() *AccountService {
 
 func (as *AccountService) OpenSavingsAccount(req *dto.CreateSavingsAccountRequest) (*dto.SavingsAccountResponse, error) {
 
-	var customer models.Customer
-	if err := config.DB.First(&customer, req.CustomerID).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, errors.New("customer not found")
+	for _, customerInput := range req.Customers {
+		var customer models.Customer
+		if err := config.DB.First(&customer, customerInput.CustomerID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil, fmt.Errorf("customer with ID %d not found", customerInput.CustomerID)
+			}
+			return nil, fmt.Errorf("failed to validate customer: %w", err)
 		}
-		return nil, fmt.Errorf("failed to validate customer: %w", err)
 	}
 
-	var existingAccount models.SavingsAccount
-	if err := config.DB.Where("customer_id = ?", req.CustomerID).First(&existingAccount).Error; err == nil {
-		return nil, errors.New("customer already has a savings account")
-	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, fmt.Errorf("failed to check existing account: %w", err)
-	}
+	tx := config.DB.Begin()
 
 	account := models.SavingsAccount{
-		CustomerID: req.CustomerID,
-		Balance:    0,
+		Balance:     0,
+		AccountType: req.AccountType,
 	}
 
-	if err := config.DB.Create(&account).Error; err != nil {
+	if err := tx.Create(&account).Error; err != nil {
+		tx.Rollback()
 		return nil, fmt.Errorf("failed to create savings account: %w", err)
 	}
 
+	var customerInfos []dto.CustomerAccountInfo
+	for _, customerInput := range req.Customers {
+		customerAccount := models.CustomerAccount{
+			CustomerID: customerInput.CustomerID,
+			AccountID:  account.ID,
+			Role:       models.CustomerAccountRole(customerInput.Role),
+		}
+
+		if err := tx.Create(&customerAccount).Error; err != nil {
+			tx.Rollback()
+			return nil, fmt.Errorf("failed to link customer to account: %w", err)
+		}
+
+		var customer models.Customer
+		if err := tx.First(&customer, customerInput.CustomerID).Error; err == nil {
+			customerInfos = append(customerInfos, dto.CustomerAccountInfo{
+				CustomerID:   customer.ID,
+				CustomerName: customer.Name,
+				Role:         customerInput.Role,
+			})
+		}
+	}
+
+	if err := tx.Commit().Error; err != nil {
+		return nil, fmt.Errorf("failed to commit transaction: %w", err)
+	}
+
 	return &dto.SavingsAccountResponse{
-		ID:         account.ID,
-		CustomerID: account.CustomerID,
-		Balance:    account.Balance,
-		CreatedAt:  account.CreatedAt,
+		ID:          account.ID,
+		Balance:     account.Balance,
+		AccountType: account.AccountType,
+		CreatedAt:   account.CreatedAt,
+		Customers:   customerInfos,
 	}, nil
 }
 
@@ -65,15 +91,19 @@ func (as *AccountService) Deposit(accountID uint, req *dto.DepositRequest) (*dto
 	}
 
 	account.Balance += req.Amount
+	balanceAfter := account.Balance
+
 	if err := tx.Model(&account).Update("balance", account.Balance).Error; err != nil {
 		tx.Rollback()
 		return nil, fmt.Errorf("failed to update balance: %w", err)
 	}
 
 	transaction := models.Transaction{
-		AccountID: accountID,
-		Type:      models.DEPOSIT,
-		Amount:    req.Amount,
+		AccountID:               &accountID,
+		Type:                    models.DEPOSIT,
+		TransactionCategory:     "DEPOSIT",
+		Amount:                  req.Amount,
+		BalanceAfterTransaction: balanceAfter,
 	}
 	if err := tx.Create(&transaction).Error; err != nil {
 		tx.Rollback()
@@ -84,11 +114,24 @@ func (as *AccountService) Deposit(accountID uint, req *dto.DepositRequest) (*dto
 		return nil, fmt.Errorf("failed to commit transaction: %w", err)
 	}
 
+	var customerAccounts []models.CustomerAccount
+	var customerInfos []dto.CustomerAccountInfo
+	if err := config.DB.Preload("Customer").Where("account_id = ?", accountID).Find(&customerAccounts).Error; err == nil {
+		for _, ca := range customerAccounts {
+			customerInfos = append(customerInfos, dto.CustomerAccountInfo{
+				CustomerID:   ca.CustomerID,
+				CustomerName: ca.Customer.Name,
+				Role:         string(ca.Role),
+			})
+		}
+	}
+
 	return &dto.SavingsAccountResponse{
-		ID:         account.ID,
-		CustomerID: account.CustomerID,
-		Balance:    account.Balance,
-		CreatedAt:  account.CreatedAt,
+		ID:          account.ID,
+		Balance:     account.Balance,
+		AccountType: account.AccountType,
+		CreatedAt:   account.CreatedAt,
+		Customers:   customerInfos,
 	}, nil
 }
 
@@ -111,15 +154,19 @@ func (as *AccountService) Withdraw(accountID uint, req *dto.WithdrawRequest) (*d
 	}
 
 	account.Balance -= req.Amount
+	balanceAfter := account.Balance
+
 	if err := tx.Model(&account).Update("balance", account.Balance).Error; err != nil {
 		tx.Rollback()
 		return nil, fmt.Errorf("failed to update balance: %w", err)
 	}
 
 	transaction := models.Transaction{
-		AccountID: accountID,
-		Type:      models.WITHDRAW,
-		Amount:    req.Amount,
+		AccountID:               &accountID,
+		Type:                    models.WITHDRAW,
+		TransactionCategory:     "WITHDRAWAL",
+		Amount:                  req.Amount,
+		BalanceAfterTransaction: balanceAfter,
 	}
 	if err := tx.Create(&transaction).Error; err != nil {
 		tx.Rollback()
@@ -130,11 +177,24 @@ func (as *AccountService) Withdraw(accountID uint, req *dto.WithdrawRequest) (*d
 		return nil, fmt.Errorf("failed to commit transaction: %w", err)
 	}
 
+	var customerAccounts []models.CustomerAccount
+	var customerInfos []dto.CustomerAccountInfo
+	if err := config.DB.Preload("Customer").Where("account_id = ?", accountID).Find(&customerAccounts).Error; err == nil {
+		for _, ca := range customerAccounts {
+			customerInfos = append(customerInfos, dto.CustomerAccountInfo{
+				CustomerID:   ca.CustomerID,
+				CustomerName: ca.Customer.Name,
+				Role:         string(ca.Role),
+			})
+		}
+	}
+
 	return &dto.SavingsAccountResponse{
-		ID:         account.ID,
-		CustomerID: account.CustomerID,
-		Balance:    account.Balance,
-		CreatedAt:  account.CreatedAt,
+		ID:          account.ID,
+		Balance:     account.Balance,
+		AccountType: account.AccountType,
+		CreatedAt:   account.CreatedAt,
+		Customers:   customerInfos,
 	}, nil
 }
 
@@ -147,11 +207,24 @@ func (as *AccountService) GetAccountByID(accountID uint) (*dto.SavingsAccountRes
 		return nil, fmt.Errorf("failed to retrieve account: %w", err)
 	}
 
+	var customerAccounts []models.CustomerAccount
+	var customerInfos []dto.CustomerAccountInfo
+	if err := config.DB.Preload("Customer").Where("account_id = ?", accountID).Find(&customerAccounts).Error; err == nil {
+		for _, ca := range customerAccounts {
+			customerInfos = append(customerInfos, dto.CustomerAccountInfo{
+				CustomerID:   ca.CustomerID,
+				CustomerName: ca.Customer.Name,
+				Role:         string(ca.Role),
+			})
+		}
+	}
+
 	return &dto.SavingsAccountResponse{
-		ID:         account.ID,
-		CustomerID: account.CustomerID,
-		Balance:    account.Balance,
-		CreatedAt:  account.CreatedAt,
+		ID:          account.ID,
+		Balance:     account.Balance,
+		AccountType: account.AccountType,
+		CreatedAt:   account.CreatedAt,
+		Customers:   customerInfos,
 	}, nil
 }
 
@@ -173,11 +246,14 @@ func (as *AccountService) GetTransactionHistory(accountID uint) ([]dto.Transacti
 	var response []dto.TransactionResponse
 	for _, t := range transactions {
 		response = append(response, dto.TransactionResponse{
-			ID:        t.ID,
-			AccountID: t.AccountID,
-			Type:      string(t.Type),
-			Amount:    t.Amount,
-			CreatedAt: t.CreatedAt,
+			ID:                      t.ID,
+			AccountID:               t.AccountID,
+			LoanID:                  t.LoanID,
+			Type:                    string(t.Type),
+			TransactionCategory:     t.TransactionCategory,
+			Amount:                  t.Amount,
+			BalanceAfterTransaction: t.BalanceAfterTransaction,
+			CreatedAt:               t.CreatedAt,
 		})
 	}
 

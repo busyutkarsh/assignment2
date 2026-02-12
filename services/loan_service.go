@@ -90,11 +90,12 @@ func (ls *LoanService) GetLoanByID(loanID uint) (*dto.LoanResponse, error) {
 
 	for _, payment := range loan.Payments {
 		response.Payments = append(response.Payments, dto.LoanPaymentResponse{
-			ID:          payment.ID,
-			LoanID:      payment.LoanID,
-			Amount:      payment.Amount,
-			PaymentDate: payment.PaymentDate,
-			CreatedAt:   payment.CreatedAt,
+			ID:            payment.ID,
+			LoanID:        payment.LoanID,
+			TransactionID: payment.TransactionID,
+			Amount:        payment.Amount,
+			PaymentDate:   payment.PaymentDate,
+			CreatedAt:     payment.CreatedAt,
 		})
 	}
 
@@ -137,15 +138,35 @@ func (ls *LoanService) RepayLoan(loanID uint, req *dto.RepayLoanRequest) (*dto.L
 		loan.EndDate = &now
 	}
 
-	if err := tx.Model(&loan).Updates(loan).Error; err != nil {
+	updateData := map[string]interface{}{
+		"pending_amount": loan.PendingAmount,
+		"status":         loan.Status,
+		"end_date":       loan.EndDate,
+	}
+
+	if err := tx.Model(&loan).Updates(updateData).Error; err != nil {
 		tx.Rollback()
 		return nil, fmt.Errorf("failed to update loan: %w", err)
 	}
 
+	loanIDPtr := loanID
+	transaction := models.Transaction{
+		LoanID:              &loanIDPtr,
+		Type:                models.WITHDRAW,
+		TransactionCategory: "LOAN_PAYMENT",
+		Amount:              req.Amount,
+	}
+	if err := tx.Create(&transaction).Error; err != nil {
+		tx.Rollback()
+		return nil, fmt.Errorf("failed to create transaction: %w", err)
+	}
+
+	transactionID := transaction.ID
 	payment := models.LoanPayment{
-		LoanID:      loanID,
-		Amount:      req.Amount,
-		PaymentDate: time.Now(),
+		LoanID:        loanID,
+		TransactionID: &transactionID,
+		Amount:        req.Amount,
+		PaymentDate:   time.Now(),
 	}
 	if err := tx.Create(&payment).Error; err != nil {
 		tx.Rollback()
@@ -178,6 +199,16 @@ func (ls *LoanService) CalculateInterest(loanID uint) (*dto.LoanInterestResponse
 			return nil, errors.New("loan not found")
 		}
 		return nil, fmt.Errorf("failed to retrieve loan: %w", err)
+	}
+
+	if loan.Status == models.CLOSED {
+		return &dto.LoanInterestResponse{
+			LoanID:          loan.ID,
+			PendingAmount:   0,
+			InterestRate:    loan.InterestRate,
+			YearlyInterest:  0,
+			MonthlyInterest: 0,
+		}, nil
 	}
 
 	yearlyInterest := (loan.PendingAmount * loan.InterestRate) / 100.0

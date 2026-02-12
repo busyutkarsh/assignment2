@@ -14,7 +14,6 @@ type Branch struct {
 	Customers []Customer `gorm:"foreignKey:BranchID;constraint:OnDelete:CASCADE" json:"customers,omitempty"`
 }
 
-// TableName specifies the table name for Branch model
 func (Branch) TableName() string {
 	return "branches"
 }
