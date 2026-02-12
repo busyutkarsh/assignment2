@@ -54,14 +54,21 @@ func (as *AccountService) OpenSavingsAccount(req *dto.CreateSavingsAccountReques
 			return nil, fmt.Errorf("failed to link customer to account: %w", err)
 		}
 
+		// Fetch customer details for response
 		var customer models.Customer
-		if err := tx.First(&customer, customerInput.CustomerID).Error; err == nil {
-			customerInfos = append(customerInfos, dto.CustomerAccountInfo{
-				CustomerID:   customer.ID,
-				CustomerName: customer.Name,
-				Role:         customerInput.Role,
-			})
+		if err := tx.First(&customer, customerInput.CustomerID).Error; err != nil {
+			tx.Rollback()
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil, errors.New("customer not found during account creation")
+			}
+			return nil, fmt.Errorf("failed to fetch customer details: %w", err)
 		}
+
+		customerInfos = append(customerInfos, dto.CustomerAccountInfo{
+			CustomerID:   customer.ID,
+			CustomerName: customer.Name,
+			Role:         customerInput.Role,
+		})
 	}
 
 	if err := tx.Commit().Error; err != nil {
@@ -114,9 +121,13 @@ func (as *AccountService) Deposit(accountID uint, req *dto.DepositRequest) (*dto
 		return nil, fmt.Errorf("failed to commit transaction: %w", err)
 	}
 
+	// Load customers for response
 	var customerAccounts []models.CustomerAccount
 	var customerInfos []dto.CustomerAccountInfo
-	if err := config.DB.Preload("Customer").Where("account_id = ?", accountID).Find(&customerAccounts).Error; err == nil {
+	if err := config.DB.Preload("Customer").Where("account_id = ?", accountID).Find(&customerAccounts).Error; err != nil {
+		// Log error but don't fail - return account with empty customer list
+		fmt.Printf("warning: failed to load customer accounts for deposit response: %v\n", err)
+	} else {
 		for _, ca := range customerAccounts {
 			customerInfos = append(customerInfos, dto.CustomerAccountInfo{
 				CustomerID:   ca.CustomerID,
@@ -177,9 +188,13 @@ func (as *AccountService) Withdraw(accountID uint, req *dto.WithdrawRequest) (*d
 		return nil, fmt.Errorf("failed to commit transaction: %w", err)
 	}
 
+	// Load customers for response
 	var customerAccounts []models.CustomerAccount
 	var customerInfos []dto.CustomerAccountInfo
-	if err := config.DB.Preload("Customer").Where("account_id = ?", accountID).Find(&customerAccounts).Error; err == nil {
+	if err := config.DB.Preload("Customer").Where("account_id = ?", accountID).Find(&customerAccounts).Error; err != nil {
+		// Log error but don't fail - return account with empty customer list
+		fmt.Printf("warning: failed to load customer accounts for withdrawal response: %v\n", err)
+	} else {
 		for _, ca := range customerAccounts {
 			customerInfos = append(customerInfos, dto.CustomerAccountInfo{
 				CustomerID:   ca.CustomerID,
