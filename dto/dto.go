@@ -19,8 +19,14 @@ type CreateCustomerRequest struct {
 	Phone    string `json:"phone" binding:"required,min=10"`
 }
 
+type CustomerAccountInput struct {
+	CustomerID uint   `json:"customer_id" binding:"required"`
+	Role       string `json:"role" binding:"required,oneof=primary_holder joint_holder"`
+}
+
 type CreateSavingsAccountRequest struct {
-	CustomerID uint `json:"customer_id" binding:"required"`
+	Customers   []CustomerAccountInput `json:"customers" binding:"required,min=1,dive"`
+	AccountType string                 `json:"account_type" binding:"required"`
 }
 
 type DepositRequest struct {
@@ -58,29 +64,39 @@ type BranchResponse struct {
 }
 
 type CustomerResponse struct {
-	ID        uint                    `json:"id"`
-	BranchID  uint                    `json:"branch_id"`
-	Name      string                  `json:"name"`
-	Email     string                  `json:"email"`
-	Phone     string                  `json:"phone"`
-	CreatedAt time.Time               `json:"created_at"`
-	Account   *SavingsAccountResponse `json:"account,omitempty"`
-	Loans     []LoanResponse          `json:"loans,omitempty"`
+	ID        uint                     `json:"id"`
+	BranchID  uint                     `json:"branch_id"`
+	Name      string                   `json:"name"`
+	Email     string                   `json:"email"`
+	Phone     string                   `json:"phone"`
+	CreatedAt time.Time                `json:"created_at"`
+	Accounts  []SavingsAccountResponse `json:"accounts,omitempty"`
+	Loans     []LoanResponse           `json:"loans,omitempty"`
+}
+
+type CustomerAccountInfo struct {
+	CustomerID   uint   `json:"customer_id"`
+	CustomerName string `json:"customer_name"`
+	Role         string `json:"role"`
 }
 
 type SavingsAccountResponse struct {
-	ID         uint      `json:"id"`
-	CustomerID uint      `json:"customer_id"`
-	Balance    float64   `json:"balance"`
-	CreatedAt  time.Time `json:"created_at"`
+	ID          uint                  `json:"id"`
+	Balance     float64               `json:"balance"`
+	AccountType string                `json:"account_type"`
+	CreatedAt   time.Time             `json:"created_at"`
+	Customers   []CustomerAccountInfo `json:"customers,omitempty"`
 }
 
 type TransactionResponse struct {
-	ID        uint      `json:"id"`
-	AccountID uint      `json:"account_id"`
-	Type      string    `json:"type"`
-	Amount    float64   `json:"amount"`
-	CreatedAt time.Time `json:"created_at"`
+	ID                      uint      `json:"id"`
+	AccountID               *uint     `json:"account_id"`
+	LoanID                  *uint     `json:"loan_id"`
+	Type                    string    `json:"type"`
+	TransactionCategory     string    `json:"transaction_category,omitempty"`
+	Amount                  float64   `json:"amount"`
+	BalanceAfterTransaction float64   `json:"balance_after_transaction,omitempty"`
+	CreatedAt               time.Time `json:"created_at"`
 }
 
 type LoanResponse struct {
@@ -99,11 +115,12 @@ type LoanResponse struct {
 }
 
 type LoanPaymentResponse struct {
-	ID          uint      `json:"id"`
-	LoanID      uint      `json:"loan_id"`
-	Amount      float64   `json:"amount"`
-	PaymentDate time.Time `json:"payment_date"`
-	CreatedAt   time.Time `json:"created_at"`
+	ID            uint      `json:"id"`
+	LoanID        uint      `json:"loan_id"`
+	TransactionID *uint     `json:"transaction_id,omitempty"`
+	Amount        float64   `json:"amount"`
+	PaymentDate   time.Time `json:"payment_date"`
+	CreatedAt     time.Time `json:"created_at"`
 }
 
 type LoanInterestResponse struct {

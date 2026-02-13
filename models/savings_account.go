@@ -6,10 +6,10 @@ import (
 
 type SavingsAccount struct {
 	ID           uint          `gorm:"primaryKey" json:"id"`
-	CustomerID   uint          `gorm:"column:customer_id;not null;unique;index" json:"customer_id"`
 	Balance      float64       `gorm:"column:balance;type:decimal(15,2);default:0" json:"balance"`
+	AccountType  string        `gorm:"column:account_type;not null;default:'SAVINGS'" json:"account_type"`
 	CreatedAt    time.Time     `gorm:"column:created_at;autoCreateTime" json:"created_at"`
-	Customer     Customer      `gorm:"foreignKey:CustomerID;constraint:OnDelete:CASCADE" json:"customer,omitempty"`
+	Customers    []Customer    `gorm:"many2many:customer_accounts;" json:"customers,omitempty"`
 	Transactions []Transaction `gorm:"foreignKey:AccountID;constraint:OnDelete:CASCADE" json:"transactions,omitempty"`
 }
 

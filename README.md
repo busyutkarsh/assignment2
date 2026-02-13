@@ -1,18 +1,20 @@
 # Banking System Backend
 
-A banking system backend built with Go, Gin, GORM, and PostgreSQL.
+A comprehensive banking system backend built with Go, Gin, GORM, and PostgreSQL. Features multi-bank operations, joint accounts, loan management, and complete transaction tracking.
 
 ## List Of Features
 
-- Multi-bank & multi-branch support
-- Customer registration & management
-- Savings accounts with deposits & withdrawals
-- Loan management with multiple loan types
-- Transaction history tracking
-- Loan interest calculation
-- Auto-close loans when fully repaid
-- RESTful API with proper HTTP status codes
-- Database transactions for atomicity
+- **Multi-Bank & Multi-Branch Support** - Manage multiple banks with multiple branches
+- **Customer Management** - Register and manage customers across branches
+- **Joint Accounts** - Create savings accounts with multiple account holders (primary/joint roles)
+- **Deposits & Withdrawals** - Full transaction support for savings accounts with balance tracking
+- **Loan Management** - Multiple loan types with customizable interest rates
+- **Loan Interest Calculation** - Calculate yearly and monthly interest on pending amounts
+- **Loan Auto-Close** - Automatically close loans when fully repaid
+- **Transaction History** - Complete tracking of all account and loan transactions
+- **Loan Payments** - Track all loan repayments with transaction linking
+- **RESTful API** - Clean API with proper HTTP status codes and error handling
+- **Database Transactions** - ACID compliance for data integrity
 
 ## Quick Start
 
@@ -23,6 +25,8 @@ A banking system backend built with Go, Gin, GORM, and PostgreSQL.
 go mod download
 ```
 
+
+
 2. **Run Server**
 ```bash
 go run cmd/main.go
@@ -30,37 +34,230 @@ go run cmd/main.go
 
 Server runs on `http://localhost:8080`
 
+## API Endpoints
 
-
-## 🔌 API Endpoints
-
+### Banks
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/banks` | Create bank |
-| GET | `/banks/{id}` | Get bank with branches |
-| POST | `/branches` | Create branch |
-| POST | `/customers` | Register customer |
-| GET | `/customers/{id}` | Get customer profile |
-| POST | `/accounts/savings` | Open savings account |
-| GET | `/accounts/{id}` | Get account balance |
-| POST | `/accounts/{id}/deposit` | Deposit money |
-| POST | `/accounts/{id}/withdraw` | Withdraw money |
-| GET | `/accounts/{id}/transactions` | Get transaction history |
-| POST | `/loans` | Take a loan |
-| GET | `/loans/{id}` | Get loan details |
-| POST | `/loans/{id}/repay` | Repay loan |
-| GET | `/loans/{id}/interest` | Calculate interest |
+| POST | `/banks` | Create a new bank |
+| GET | `/banks/{id}` | Get bank details with all branches |
 
-##  Example Request
+### Branches
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| POST | `/branches` | Create branch under a bank |
 
-**Create Branch:**
+### Customers
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| POST | `/customers` | Register new customer in a branch |
+| GET | `/customers/{id}` | Get customer profile with accounts and loans |
+
+### Savings Accounts
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| POST | `/accounts/savings` | Open savings account (single or joint) |
+| GET | `/accounts/{id}` | Get account balance and account holders |
+| POST | `/accounts/{id}/deposit` | Deposit money to account |
+| POST | `/accounts/{id}/withdraw` | Withdraw money from account |
+| GET | `/accounts/{id}/transactions` | Get all transactions for account |
+
+### Loans
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| POST | `/loans` | Take a new loan |
+| GET | `/loans/{id}` | Get loan details and payment history |
+| POST | `/loans/{id}/repay` | Make loan repayment |
+| GET | `/loans/{id}/interest` | Calculate interest on pending amount |
+
+### Health
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/health` | Check server health status |
+
+## Example Requests
+
+### 1. Create Bank
+```json
+POST http://localhost:8080/banks
+Content-Type: application/json
+
+{
+  "name": "State Bank of India"
+}
 ```
+
+### 2. Create Branch
+```json
 POST http://localhost:8080/branches
 Content-Type: application/json
 
 {
   "bank_id": 1,
   "name": "Delhi Branch",
-  "address": "123 Main Street"
+  "address": "123 Main Street, Delhi"
 }
 ```
+
+### 3. Register Customer
+```json
+POST http://localhost:8080/customers
+Content-Type: application/json
+
+{
+  "branch_id": 1,
+  "name": "John Doe",
+  "email": "john@example.com",
+  "phone": "9876543210"
+}
+```
+
+### 4. Open Savings Account (Single Customer)
+```json
+POST http://localhost:8080/accounts/savings
+Content-Type: application/json
+
+{
+  "customers": [
+    {
+      "customer_id": 1,
+      "role": "primary_holder"
+    }
+  ],
+  "account_type": "SAVINGS"
+}
+```
+
+### 5. Open Joint Savings Account (Multiple Customers)
+```json
+POST http://localhost:8080/accounts/savings
+Content-Type: application/json
+
+{
+  "customers": [
+    {
+      "customer_id": 1,
+      "role": "primary_holder"
+    },
+    {
+      "customer_id": 2,
+      "role": "joint_holder"
+    }
+  ],
+  "account_type": "SAVINGS"
+}
+```
+
+### 6. Deposit Money
+```json
+POST http://localhost:8080/accounts/1/deposit
+Content-Type: application/json
+
+{
+  "amount": 5000.00
+}
+```
+
+### 7. Withdraw Money
+```json
+POST http://localhost:8080/accounts/1/withdraw
+Content-Type: application/json
+
+{
+  "amount": 1000.00
+}
+```
+
+### 8. Get Account Transactions
+```
+GET http://localhost:8080/accounts/1/transactions
+```
+
+### 9. Take a Loan
+```json
+POST http://localhost:8080/loans
+Content-Type: application/json
+
+{
+  "customer_id": 1,
+  "loan_type": "PERSONAL",
+  "principal_amount": 100000.00,
+  "interest_rate": 12.5
+}
+```
+
+### 10. Repay Loan
+```json
+POST http://localhost:8080/loans/1/repay
+Content-Type: application/json
+
+{
+  "amount": 10000.00
+}
+```
+
+### 11. Get Loan Interest
+```
+GET http://localhost:8080/loans/1/interest
+```
+
+## Database Schema
+
+### Entity Relationships
+- **Bank** (1) ──→ (many) **Branch**
+- **Branch** (1) ──→ (many) **Customer**
+- **Customer** (many) ←→ (many) **SavingsAccount** (via CustomerAccount junction table)
+- **Customer** (1) ──→ (many) **Loan**
+- **Loan** (1) ──→ (many) **LoanPayment**
+- **Loan** (1) ──→ (many) **Transaction**
+- **SavingsAccount** (1) ──→ (many) **Transaction**
+
+### Transaction Types
+- `DEPOSIT` - Money deposited to account
+- `WITHDRAW` - Money withdrawn from account
+
+### Account Roles
+- `primary_holder` - Main account owner
+- `joint_holder` - Joint account holder
+
+### Loan Status
+- `ACTIVE` - Loan is active with pending amount
+- `CLOSED` - Loan fully repaid
+
+## Technology Stack
+
+- **Language**: Go 1.23
+- **Framework**: Gin (HTTP)
+- **Database**: PostgreSQL
+- **ORM**: GORM
+- **Validation**: Gin bindings
+
+## Response Format
+
+All API responses follow a consistent JSON format:
+
+**Success Response:**
+```json
+{
+  "success": true,
+  "message": "Operation successful",
+  "data": { /* response data */ }
+}
+```
+
+**Error Response:**
+```json
+{
+  "message": "Error message",
+  "code": "ERROR_CODE",
+  "details": "Error details"
+}
+```
+
+## Important Notes
+
+- All monetary amounts use decimal(15,2) precision
+- Account balance tracked after each transaction
+- Loans auto-close when pending amount reaches 0
+- Joint accounts support multiple customers with different roles
+- Database transactions ensure ACID compliance for all operations

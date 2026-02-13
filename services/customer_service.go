@@ -50,7 +50,7 @@ func (cs *CustomerService) RegisterCustomer(req *dto.CreateCustomerRequest) (*dt
 
 func (cs *CustomerService) GetCustomerByID(customerID uint) (*dto.CustomerResponse, error) {
 	var customer models.Customer
-	if err := config.DB.Preload("Account").Preload("Loans").First(&customer, customerID).Error; err != nil {
+	if err := config.DB.Preload("Accounts").Preload("Loans").First(&customer, customerID).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, errors.New("customer not found")
 		}
@@ -66,12 +66,15 @@ func (cs *CustomerService) GetCustomerByID(customerID uint) (*dto.CustomerRespon
 		CreatedAt: customer.CreatedAt,
 	}
 
-	if customer.Account != nil {
-		response.Account = &dto.SavingsAccountResponse{
-			ID:         customer.Account.ID,
-			CustomerID: customer.Account.CustomerID,
-			Balance:    customer.Account.Balance,
-			CreatedAt:  customer.Account.CreatedAt,
+	if len(customer.Accounts) > 0 {
+		response.Accounts = make([]dto.SavingsAccountResponse, len(customer.Accounts))
+		for i, account := range customer.Accounts {
+			response.Accounts[i] = dto.SavingsAccountResponse{
+				ID:          account.ID,
+				Balance:     account.Balance,
+				AccountType: account.AccountType,
+				CreatedAt:   account.CreatedAt,
+			}
 		}
 	}
 

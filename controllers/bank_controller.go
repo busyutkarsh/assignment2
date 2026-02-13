@@ -45,14 +45,6 @@ func (bc *BankController) CreateBank(c *gin.Context) {
 	})
 }
 
-// GetBankByID retrieves bank details
-// @Summary Get bank details
-// @Description Retrieve a bank with all its branches
-// @Produce json
-// @Param id path int true "Bank ID"
-// @Success 200 {object} dto.SuccessResponse
-// @Failure 404 {object} dto.ErrorResponse
-// @Router /banks/{id} [get]
 func (bc *BankController) GetBankByID(c *gin.Context) {
 	var req struct {
 		ID uint `uri:"id" binding:"required"`

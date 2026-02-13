@@ -25,6 +25,7 @@ type Loan struct {
 	CreatedAt          time.Time     `gorm:"column:created_at;autoCreateTime" json:"created_at"`
 	Customer           Customer      `gorm:"foreignKey:CustomerID;constraint:OnDelete:CASCADE" json:"customer,omitempty"`
 	Payments           []LoanPayment `gorm:"foreignKey:LoanID;constraint:OnDelete:CASCADE" json:"payments,omitempty"`
+	Transactions       []Transaction `gorm:"foreignKey:LoanID;constraint:OnDelete:CASCADE" json:"transactions,omitempty"`
 }
 
 func (Loan) TableName() string {
