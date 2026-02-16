@@ -89,3 +89,34 @@ func (bs *BankService) GetBankByID(bankID uint) (*dto.BankResponse, error) {
 
 	return response, nil
 }
+func (bs *BankService) DeleteBank(bankID uint) error {
+	var bank models.Bank
+	if err := config.DB.First(&bank, bankID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return errors.New("bank not found")
+		}
+		return fmt.Errorf("failed to retrieve bank: %w", err)
+	}
+
+	if err := config.DB.Delete(&bank).Error; err != nil {
+		return fmt.Errorf("failed to delete bank: %w", err)
+	}
+
+	return nil
+}
+
+func (bs *BankService) DeleteBranch(branchID uint) error {
+	var branch models.Branch
+	if err := config.DB.First(&branch, branchID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return errors.New("branch not found")
+		}
+		return fmt.Errorf("failed to retrieve branch: %w", err)
+	}
+
+	if err := config.DB.Delete(&branch).Error; err != nil {
+		return fmt.Errorf("failed to delete branch: %w", err)
+	}
+
+	return nil
+}

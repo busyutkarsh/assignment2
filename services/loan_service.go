@@ -222,3 +222,18 @@ func (ls *LoanService) CalculateInterest(loanID uint) (*dto.LoanInterestResponse
 		MonthlyInterest: monthlyInterest,
 	}, nil
 }
+func (ls *LoanService) DeleteLoan(loanID uint) error {
+	var loan models.Loan
+	if err := config.DB.First(&loan, loanID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return errors.New("loan not found")
+		}
+		return fmt.Errorf("failed to retrieve loan: %w", err)
+	}
+
+	if err := config.DB.Delete(&loan).Error; err != nil {
+		return fmt.Errorf("failed to delete loan: %w", err)
+	}
+
+	return nil
+}

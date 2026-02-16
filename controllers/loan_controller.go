@@ -171,3 +171,34 @@ func (lc *LoanController) GetLoanInterest(c *gin.Context) {
 		Data:    interest,
 	})
 }
+func (lc *LoanController) DeleteLoan(c *gin.Context) {
+	idStr := c.Param("id")
+	id, err := strconv.ParseUint(idStr, 10, 32)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, dto.ErrorResponse{
+			Message: "Invalid loan ID",
+			Details: err.Error(),
+		})
+		return
+	}
+
+	err = lc.loanService.DeleteLoan(uint(id))
+	if err != nil {
+		if err.Error() == "loan not found" {
+			c.JSON(http.StatusNotFound, dto.ErrorResponse{
+				Message: "Loan not found",
+			})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, dto.ErrorResponse{
+			Message: "Failed to delete loan",
+			Details: err.Error(),
+		})
+		return
+	}
+
+	c.JSON(http.StatusOK, dto.SuccessResponse{
+		Success: true,
+		Message: "Loan deleted successfully",
+	})
+}

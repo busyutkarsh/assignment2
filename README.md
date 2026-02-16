@@ -7,6 +7,8 @@ A comprehensive banking system backend built with Go, Gin, GORM, and PostgreSQL.
 - **Multi-Bank & Multi-Branch Support** - Manage multiple banks with multiple branches
 - **Customer Management** - Register and manage customers across branches
 - **Joint Accounts** - Create savings accounts with multiple account holders (primary/joint roles)
+- **Break Joint Accounts** - Remove customers from joint accounts to create separate accounts
+- **Add Customers to Accounts** - Add new customers to existing accounts for joint access
 - **Deposits & Withdrawals** - Full transaction support for savings accounts with balance tracking
 - **Loan Management** - Multiple loan types with customizable interest rates
 - **Loan Interest Calculation** - Calculate yearly and monthly interest on pending amounts
@@ -41,17 +43,20 @@ Server runs on `http://localhost:8080`
 |--------|----------|-------------|
 | POST | `/banks` | Create a new bank |
 | GET | `/banks/{id}` | Get bank details with all branches |
+| DELETE | `/banks/{id}` | Delete a bank and all its branches |
 
 ### Branches
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | POST | `/branches` | Create branch under a bank |
+| DELETE | `/branches/{id}` | Delete a branch |
 
 ### Customers
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | POST | `/customers` | Register new customer in a branch |
 | GET | `/customers/{id}` | Get customer profile with accounts and loans |
+| DELETE | `/customers/{id}` | Delete a customer |
 
 ### Savings Accounts
 | Method | Endpoint | Description |
@@ -61,6 +66,8 @@ Server runs on `http://localhost:8080`
 | POST | `/accounts/{id}/deposit` | Deposit money to account |
 | POST | `/accounts/{id}/withdraw` | Withdraw money from account |
 | GET | `/accounts/{id}/transactions` | Get all transactions for account |
+| DELETE | `/accounts/{id}/customers/{customer_id}` | Remove customer from joint account (break account) |
+| POST | `/accounts/{id}/customers` | Add customer to existing account (create joint account) |
 
 ### Loans
 | Method | Endpoint | Description |
@@ -69,13 +76,14 @@ Server runs on `http://localhost:8080`
 | GET | `/loans/{id}` | Get loan details and payment history |
 | POST | `/loans/{id}/repay` | Make loan repayment |
 | GET | `/loans/{id}/interest` | Calculate interest on pending amount |
+| DELETE | `/loans/{id}` | Delete a loan |
 
 ### Health
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | GET | `/health` | Check server health status |
 
-## Example Requests
+## 📋 Example Requests
 
 ### 1. Create Bank
 ```json
@@ -201,6 +209,44 @@ Content-Type: application/json
 GET http://localhost:8080/loans/1/interest
 ```
 
+### 12. Add Customer to Account (Create Joint Account)
+```json
+POST http://localhost:8080/accounts/1/customers
+Content-Type: application/json
+
+{
+  "customer_id": 2,
+  "role": "joint_holder"
+}
+```
+**Response:** Updated account with all customers including the new one
+
+### 13. Remove Customer from Account (Break Joint Account)
+```
+DELETE http://localhost:8080/accounts/1/customers/2
+```
+**Response:** Updated account with remaining customers (cannot remove last customer)
+
+### 14. Delete Bank
+```
+DELETE http://localhost:8080/banks/1
+```
+
+### 15. Delete Branch
+```
+DELETE http://localhost:8080/branches/1
+```
+
+### 16. Delete Customer
+```
+DELETE http://localhost:8080/customers/1
+```
+
+### 17. Delete Loan
+```
+DELETE http://localhost:8080/loans/1
+```
+
 ## Database Schema
 
 ### Entity Relationships
@@ -261,3 +307,11 @@ All API responses follow a consistent JSON format:
 - Loans auto-close when pending amount reaches 0
 - Joint accounts support multiple customers with different roles
 - Database transactions ensure ACID compliance for all operations
+- **Cascading Deletes**: Deleting a bank deletes all branches; deleting a branch deletes all customers; deleting a customer deletes all their accounts and loans
+- All delete operations return proper HTTP status codes and messages
+- Proper validation ensures data integrity before deletion
+- **Joint Account Management**: 
+  - Cannot remove the last customer from a joint account (must delete the account instead)
+  - Can add customers to existing accounts to create joint access
+  - Each customer has a defined role (primary_holder or joint_holder)
+  - All customers in a joint account share the same balance

@@ -84,3 +84,34 @@ func (cc *CustomerController) GetCustomerByID(c *gin.Context) {
 		Data:    customer,
 	})
 }
+func (cc *CustomerController) DeleteCustomer(c *gin.Context) {
+	idStr := c.Param("id")
+	id, err := strconv.ParseUint(idStr, 10, 32)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, dto.ErrorResponse{
+			Message: "Invalid customer ID",
+			Details: err.Error(),
+		})
+		return
+	}
+
+	err = cc.customerService.DeleteCustomer(uint(id))
+	if err != nil {
+		if err.Error() == "customer not found" {
+			c.JSON(http.StatusNotFound, dto.ErrorResponse{
+				Message: "Customer not found",
+			})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, dto.ErrorResponse{
+			Message: "Failed to delete customer",
+			Details: err.Error(),
+		})
+		return
+	}
+
+	c.JSON(http.StatusOK, dto.SuccessResponse{
+		Success: true,
+		Message: "Customer deleted successfully",
+	})
+}
