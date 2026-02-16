@@ -111,3 +111,70 @@ func (bc *BankController) CreateBranch(c *gin.Context) {
 		Data:    branch,
 	})
 }
+func (bc *BankController) DeleteBank(c *gin.Context) {
+	var req struct {
+		ID uint `uri:"id" binding:"required"`
+	}
+
+	if err := c.ShouldBindUri(&req); err != nil {
+		c.JSON(http.StatusBadRequest, dto.ErrorResponse{
+			Message: "Invalid bank ID",
+			Details: err.Error(),
+		})
+		return
+	}
+
+	err := bc.bankService.DeleteBank(req.ID)
+	if err != nil {
+		if err.Error() == "bank not found" {
+			c.JSON(http.StatusNotFound, dto.ErrorResponse{
+				Message: "Bank not found",
+			})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, dto.ErrorResponse{
+			Message: "Failed to delete bank",
+			Details: err.Error(),
+		})
+		return
+	}
+
+	c.JSON(http.StatusOK, dto.SuccessResponse{
+		Success: true,
+		Message: "Bank deleted successfully",
+	})
+}
+
+func (bc *BankController) DeleteBranch(c *gin.Context) {
+	var req struct {
+		ID uint `uri:"id" binding:"required"`
+	}
+
+	if err := c.ShouldBindUri(&req); err != nil {
+		c.JSON(http.StatusBadRequest, dto.ErrorResponse{
+			Message: "Invalid branch ID",
+			Details: err.Error(),
+		})
+		return
+	}
+
+	err := bc.bankService.DeleteBranch(req.ID)
+	if err != nil {
+		if err.Error() == "branch not found" {
+			c.JSON(http.StatusNotFound, dto.ErrorResponse{
+				Message: "Branch not found",
+			})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, dto.ErrorResponse{
+			Message: "Failed to delete branch",
+			Details: err.Error(),
+		})
+		return
+	}
+
+	c.JSON(http.StatusOK, dto.SuccessResponse{
+		Success: true,
+		Message: "Branch deleted successfully",
+	})
+}

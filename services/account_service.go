@@ -274,3 +274,141 @@ func (as *AccountService) GetTransactionHistory(accountID uint) ([]dto.Transacti
 
 	return response, nil
 }
+func (as *AccountService) RemoveCustomerFromAccount(accountID uint, customerID uint) (*dto.SavingsAccountResponse, error) {
+	tx := config.DB.Begin()
+
+	// Validate account exists
+	var account models.SavingsAccount
+	if err := tx.First(&account, accountID).Error; err != nil {
+		tx.Rollback()
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, errors.New("account not found")
+		}
+		return nil, fmt.Errorf("failed to retrieve account: %w", err)
+	}
+
+	// Check if customer is linked to this account
+	var customerAccount models.CustomerAccount
+	if err := tx.Where("account_id = ? AND customer_id = ?", accountID, customerID).First(&customerAccount).Error; err != nil {
+		tx.Rollback()
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, errors.New("customer is not linked to this account")
+		}
+		return nil, fmt.Errorf("failed to validate customer-account link: %w", err)
+	}
+
+	// Check if this is the only customer (can't remove the last customer)
+	var customerCount int64
+	if err := tx.Model(&models.CustomerAccount{}).Where("account_id = ?", accountID).Count(&customerCount).Error; err != nil {
+		tx.Rollback()
+		return nil, fmt.Errorf("failed to count customers: %w", err)
+	}
+
+	if customerCount <= 1 {
+		tx.Rollback()
+		return nil, errors.New("cannot remove the last customer from account. delete the account instead")
+	}
+
+	// Remove the customer from account
+	if err := tx.Delete(&customerAccount).Error; err != nil {
+		tx.Rollback()
+		return nil, fmt.Errorf("failed to remove customer from account: %w", err)
+	}
+
+	if err := tx.Commit().Error; err != nil {
+		return nil, fmt.Errorf("failed to commit transaction: %w", err)
+	}
+
+	// Load remaining customers for response
+	var customerAccounts []models.CustomerAccount
+	var customerInfos []dto.CustomerAccountInfo
+	if err := config.DB.Preload("Customer").Where("account_id = ?", accountID).Find(&customerAccounts).Error; err != nil {
+		fmt.Printf("warning: failed to load customer accounts for response: %v\n", err)
+	} else {
+		for _, ca := range customerAccounts {
+			customerInfos = append(customerInfos, dto.CustomerAccountInfo{
+				CustomerID:   ca.CustomerID,
+				CustomerName: ca.Customer.Name,
+				Role:         string(ca.Role),
+			})
+		}
+	}
+
+	return &dto.SavingsAccountResponse{
+		ID:          account.ID,
+		Balance:     account.Balance,
+		AccountType: account.AccountType,
+		CreatedAt:   account.CreatedAt,
+		Customers:   customerInfos,
+	}, nil
+}
+
+func (as *AccountService) AddCustomerToAccount(accountID uint, customerID uint, role string) (*dto.SavingsAccountResponse, error) {
+	tx := config.DB.Begin()
+
+	// Validate account exists
+	var account models.SavingsAccount
+	if err := tx.First(&account, accountID).Error; err != nil {
+		tx.Rollback()
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, errors.New("account not found")
+		}
+		return nil, fmt.Errorf("failed to retrieve account: %w", err)
+	}
+
+	// Validate customer exists
+	var customer models.Customer
+	if err := tx.First(&customer, customerID).Error; err != nil {
+		tx.Rollback()
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, errors.New("customer not found")
+		}
+		return nil, fmt.Errorf("failed to retrieve customer: %w", err)
+	}
+
+	// Check if customer is already linked to this account
+	var existingLink models.CustomerAccount
+	if err := tx.Where("account_id = ? AND customer_id = ?", accountID, customerID).First(&existingLink).Error; err == nil {
+		tx.Rollback()
+		return nil, errors.New("customer is already linked to this account")
+	}
+
+	// Add customer to account
+	customerAccount := models.CustomerAccount{
+		CustomerID: customerID,
+		AccountID:  accountID,
+		Role:       models.CustomerAccountRole(role),
+	}
+
+	if err := tx.Create(&customerAccount).Error; err != nil {
+		tx.Rollback()
+		return nil, fmt.Errorf("failed to link customer to account: %w", err)
+	}
+
+	if err := tx.Commit().Error; err != nil {
+		return nil, fmt.Errorf("failed to commit transaction: %w", err)
+	}
+
+	// Load all customers for response
+	var customerAccounts []models.CustomerAccount
+	var customerInfos []dto.CustomerAccountInfo
+	if err := config.DB.Preload("Customer").Where("account_id = ?", accountID).Find(&customerAccounts).Error; err != nil {
+		fmt.Printf("warning: failed to load customer accounts for response: %v\n", err)
+	} else {
+		for _, ca := range customerAccounts {
+			customerInfos = append(customerInfos, dto.CustomerAccountInfo{
+				CustomerID:   ca.CustomerID,
+				CustomerName: ca.Customer.Name,
+				Role:         string(ca.Role),
+			})
+		}
+	}
+
+	return &dto.SavingsAccountResponse{
+		ID:          account.ID,
+		Balance:     account.Balance,
+		AccountType: account.AccountType,
+		CreatedAt:   account.CreatedAt,
+		Customers:   customerInfos,
+	}, nil
+}

@@ -99,3 +99,18 @@ func (cs *CustomerService) GetCustomerByID(customerID uint) (*dto.CustomerRespon
 
 	return response, nil
 }
+func (cs *CustomerService) DeleteCustomer(customerID uint) error {
+	var customer models.Customer
+	if err := config.DB.First(&customer, customerID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return errors.New("customer not found")
+		}
+		return fmt.Errorf("failed to retrieve customer: %w", err)
+	}
+
+	if err := config.DB.Delete(&customer).Error; err != nil {
+		return fmt.Errorf("failed to delete customer: %w", err)
+	}
+
+	return nil
+}
